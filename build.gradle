@@ -1,0 +1,160 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'maven-publish'
+}
+
+// One branch, two targets: -Pmc=26.2 or -Pmc=26.3 (default 26.3) selects versions/<mc>.properties.
+def mcTarget = (project.findProperty('mc') ?: '26.3').toString()
+def mcPropsFile = file("versions/${mcTarget}.properties")
+if (!mcPropsFile.exists()) {
+	throw new GradleException("No ${mcPropsFile.path} — build with -Pmc=26.2 or -Pmc=26.3")
+}
+def mcProps = new Properties()
+mcPropsFile.withInputStream { mcProps.load(it) }
+mcProps.each { k, v -> project.ext.set(k.toString(), v.toString()) }
+
+version = "${project.mod_version}+${project.minecraft_version}"
+group = project.maven_group
+
+base {
+	archivesName = project.archives_base_name
+}
+
+// JourneyMap API, used only to compile the optional JourneyMap plugin (src/journeymap). It is never bundled.
+// Set journeymap_api_version empty in gradle.properties to build without the plugin. If the version cannot be
+// found, the build carries on without the plugin instead of failing (JourneyMap then gets chat locations).
+def jmWanted = (project.findProperty('journeymap_api_version') ?: '').toString().trim()
+
+repositories {
+	// Xaero's is accessed via reflection, so no compile dependency is needed.
+	mavenCentral()
+	if (!jmWanted.isEmpty()) {
+		maven { name = 'JourneyMap'; url = 'https://jm.gserv.me/repository/maven-public/' }
+		maven { name = 'JourneyMap snapshots'; url = 'https://jm.gserv.me/repository/maven-snapshots/' }
+		maven { name = 'BlameJared'; url = 'https://maven.blamejared.com' }
+	}
+}
+
+def jmVersion = ''
+if (!jmWanted.isEmpty()) {
+	// The API's version names changed order with Minecraft 26: 2.0.0-1.21.11, but 26.3-2.0.0. Both orders are tried, as
+	// releases and as snapshots, so a wrong guess in gradle.properties still finds the API.
+	def mc = project.minecraft_version
+	def candidates = [jmWanted]
+	def m = (jmWanted =~ /^(\d+\.\d+\.\d+)-(.+)$/)
+	if (m.matches()) candidates << "${m[0][2]}-${m[0][1]}".toString()
+	candidates += ["${mc}-2.0.0".toString(), "2.0.0-${mc}".toString()]
+	candidates = candidates.unique()
+	candidates = candidates + candidates.findAll { !it.endsWith('-SNAPSHOT') }.collect { it + '-SNAPSHOT' }
+	for (c in candidates) {
+		def probe = configurations.detachedConfiguration(dependencies.create("info.journeymap:journeymap-api-fabric:${c}"))
+		probe.transitive = false
+		def found = probe.incoming.artifactView { lenient = true }.files.files
+		if (!found.isEmpty()) { jmVersion = c; break }
+	}
+	if (jmVersion.isEmpty()) {
+		logger.warn("Trace Scout: JourneyMap API ${jmWanted} was not found, building WITHOUT the JourneyMap plugin " +
+			"(chat locations still work). Try another version with -Pjourneymap_api_version=VERSION")
+	} else {
+		logger.lifecycle("Trace Scout: building with JourneyMap API ${jmVersion}")
+	}
+}
+def withJourneyMap = !jmVersion.isEmpty()
+
+// The JourneyMap plugin is compiled on its own: if this version of the API has changed so that it does not
+// compile, the build still succeeds, just without the plugin (and JourneyMap then gets chat locations), instead of
+// failing as a whole. The plugin's entrypoint is only written into fabric.mod.json if its class was really built.
+sourceSets {
+	main {
+		java { srcDir "src/${mc_src}/java" }
+		resources { srcDir "src/${mc_src}/resources" }
+	}
+	journeymap {
+		java { srcDir 'src/journeymap/java' }
+		compileClasspath += sourceSets.main.compileClasspath + files(sourceSets.main.java.destinationDirectory)
+	}
+}
+def jmPluginClass = layout.buildDirectory.file('classes/java/journeymap/dev/tracescout/jm/TraceScoutJourneyMapPlugin.class')
+
+tasks.named('compileJourneymapJava') {
+	enabled = withJourneyMap
+	dependsOn tasks.named('compileJava')
+	options.failOnError = false
+	doLast {
+		if (!jmPluginClass.get().asFile.exists()) {
+			logger.warn("Trace Scout: the JourneyMap plugin did not compile against JourneyMap API ${jmVersion} (see the errors above); " +
+				"building WITHOUT it. Chat locations still work.")
+		} else {
+			logger.lifecycle("Trace Scout: JourneyMap plugin built against API ${jmVersion}")
+		}
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+	if (withJourneyMap) {
+		journeymapCompileOnly "info.journeymap:journeymap-api-fabric:${jmVersion}"
+	}
+
+	// unit tests for the parts that do not need Minecraft (shape finder, grouping, structure rules, safe saving)
+	testImplementation platform("org.junit:junit-bom:5.11.4")
+	testImplementation "org.junit.jupiter:junit-jupiter"
+	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+test {
+	useJUnitPlatform()
+}
+
+processResources {
+	inputs.property "version", project.version
+	inputs.property "withJourneyMap", withJourneyMap
+	if (withJourneyMap) {
+		dependsOn tasks.named('compileJourneymapJava')
+		inputs.files(tasks.named('compileJourneymapJava'))
+	}
+	filesMatching("fabric.mod.json") {
+		expand "version": project.version, "mc_depends": project.findProperty('mc_depends')
+		// the source file stays valid JSON; the JourneyMap entrypoint is only added when the plugin class was built
+		filter { line ->
+			withJourneyMap && jmPluginClass.get().asFile.exists()
+				? line.replace('"journeymap": []', '"journeymap": ["dev.tracescout.jm.TraceScoutJourneyMapPlugin"]') : line
+		}
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+}
+
+java {
+	withSourcesJar()
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+	inputs.property "archivesName", project.base.archivesName
+	if (withJourneyMap) from sourceSets.journeymap.output
+	from('GUIDE.md')
+	from('LICENSE')
+}
+
+tasks.named('sourcesJar') {
+	from('GUIDE.md')
+	from('LICENSE')
+}
+
+// Previous releases live in dist/ so that a clean build never destroys them.
+tasks.register('archive', Copy) {
+	group = 'build'
+	description = 'Copies the built jars into dist/, keeping previous releases.'
+	from(layout.buildDirectory.dir('libs')) {
+		include 'tracescout-*.jar'
+	}
+	into(layout.projectDirectory.dir('dist'))
+	dependsOn tasks.named('jar'), tasks.named('sourcesJar')
+}
+tasks.named('build') { dependsOn 'archive' }

@@ -1,0 +1,19 @@
+{
+  "key.category.tracescout.main": "Trace Scout",
+  "key.tracescout.menu": "Open quick menu",
+  "key.tracescout.full_menu": "Open full settings",
+  "key.tracescout.toggle_detection": "Toggle detection",
+  "key.tracescout.toggle_hud": "Toggle HUD",
+  "key.tracescout.cycle_arrow": "Cycle arrow mode",
+  "key.tracescout.investigate": "Toggle investigation mode",
+  "key.tracescout.copy": "Copy target coordinates",
+  "key.tracescout.panic": "Panic: hide everything (press again to restore)",
+  "key.tracescout.mute_here": "Mute the area I'm looking at",
+  "key.tracescout.follow": "Follow old-chunk trail (Baritone)",
+  "key.tracescout.goto": "Walk to the arrow target (Baritone)",
+  "key.tracescout.mark_real": "Mark the area I'm looking at: real base",
+  "key.tracescout.mark_false": "Mark the area I'm looking at: false alarm",
+  "key.tracescout.summary": "Open the summary",
+  "key.tracescout.world_map": "Open the chunk map",
+  "key.tracescout.terrain_delta": "Run terrain delta scan"
+}

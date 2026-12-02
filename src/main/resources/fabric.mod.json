@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "tracescout",
+  "version": "${version}",
+  "name": "Trace Scout",
+  "description": "Client-side multiplayer helper that detects signs of other players' activity (placed blocks, chests, dropped items, strip mines), scores how likely an area is player-made, and points you to it.",
+  "authors": [
+    "Trace Scout"
+  ],
+  "license": "GPL-3.0-only",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "dev.tracescout.TraceScoutClient"
+    ],
+    "journeymap": []
+  },
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "${mc_depends}",
+    "java": ">=25",
+    "fabric-api": ">=0.160.0"
+  },
+  "suggests": {
+    "xaerominimap": "*"
+  },
+  "mixins": [
+    "tracescout.mixins.json"
+  ],
+  "icon": "assets/tracescout/icon.png",
+  "contact": {},
+  "custom": {
+    "modmenu": {
+      "badges": [
+        "client"
+      ]
+    }
+  }
+}
